@@ -14,7 +14,7 @@ func isOpen(address string) bool {
 		return false
 	}
 	conn.Close()
-	return true
+	return false
 }
 
 func main() {
