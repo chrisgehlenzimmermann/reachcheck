@@ -98,6 +98,10 @@ func parseArgs(args []string) (options, error) {
 		return options{}, errors.New("expected exactly one host:port")
 	}
 	opts.address = flags.Arg(0)
+	// Without a port nothing can be checked, so don't call it closed.
+	if _, port, err := net.SplitHostPort(opts.address); err != nil || port == "" {
+		return options{}, fmt.Errorf("address must be host:port, got %q", opts.address)
+	}
 	return opts, nil
 }
 
