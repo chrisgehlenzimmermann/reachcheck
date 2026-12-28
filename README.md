@@ -19,7 +19,7 @@ Put the flag before the address, and give the time a unit, such as `500ms`, `5s`
 
 ## Check many addresses
 
-Write what you expect in a CSV file, for example `rules.csv`:
+Write what you expect in a CSV file. This repository has an example, `policy.csv`:
 
 ```
 name,address,expected
@@ -27,14 +27,14 @@ local-web,127.0.0.1:8080,open
 local-db,127.0.0.1:5432,closed
 ```
 
-Then build the program and give it the file:
+Build the program and give it the file:
 
 ```
 go build -o reachcheck .
-./reachcheck -policy rules.csv
+./reachcheck -policy policy.csv
 ```
 
-It prints one line for each row:
+It prints one line for each row. The results depend on what is running on your computer, for example:
 
 ```
 PASS local-web: expected open, found open

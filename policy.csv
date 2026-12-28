@@ -1,0 +1,3 @@
+name,address,expected
+local-web,127.0.0.1:8080,open
+local-db,127.0.0.1:5432,closed
