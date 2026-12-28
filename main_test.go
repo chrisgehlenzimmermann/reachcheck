@@ -1,18 +1,36 @@
 package main
 
 import (
+	"errors"
 	"net"
+	"os"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
 
-func TestIsOpen(t *testing.T) {
-	// Start a real listener on a free port of this computer.
+// listen starts a real listener on a free port of this computer.
+func listen(t *testing.T) net.Listener {
+	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	t.Cleanup(func() { listener.Close() })
+	return listener
+}
+
+// closedAddress returns an address where nothing listens any more.
+func closedAddress(t *testing.T) string {
+	t.Helper()
+	listener := listen(t)
+	listener.Close()
+	return listener.Addr().String()
+}
+
+func TestIsOpen(t *testing.T) {
+	listener := listen(t)
 	address := listener.Addr().String()
 
 	if !isOpen(address, defaultTimeout) {
@@ -31,25 +49,75 @@ func TestIsOpen(t *testing.T) {
 	}
 }
 
+func TestProbe(t *testing.T) {
+	address := listen(t).Addr().String()
+	tests := []struct {
+		name    string
+		address string
+		timeout time.Duration
+		want    string
+	}{
+		{"accepted", address, defaultTimeout, stateOpen},
+		{"refused", closedAddress(t), defaultTimeout, stateClosed},
+		{"timed out", address, time.Nanosecond, stateClosed},
+		{"impossible port", "127.0.0.1:99999", defaultTimeout, stateError},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got, err := probe(test.address, test.timeout); got != test.want {
+				t.Errorf("probe(%q) = %q, %v; want %q", test.address, got, err, test.want)
+			}
+		})
+	}
+}
+
+func TestClassify(t *testing.T) {
+	// Made-up errors, so that the test never looks up a real name.
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"refused", syscall.ECONNREFUSED, stateClosed},
+		{"timeout", os.ErrDeadlineExceeded, stateClosed},
+		{"unknown host", &net.DNSError{Err: "no such host", IsNotFound: true}, stateError},
+		{"lookup timeout", &net.DNSError{Err: "timeout", IsTimeout: true}, stateError},
+		{"other", errors.New("something else"), stateError},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			// net.Dial wraps its errors like this.
+			err := &net.OpError{Op: "dial", Net: "tcp", Err: test.err}
+			if got := classify(err); got != test.want {
+				t.Errorf("classify(%v) = %q, want %q", err, got, test.want)
+			}
+		})
+	}
+}
+
 func TestParseArgs(t *testing.T) {
 	const address = "127.0.0.1:80"
 	tests := []struct {
 		name    string
 		args    []string
-		want    time.Duration
+		want    options
 		wantErr bool
 	}{
-		{"default", []string{address}, 2 * time.Second, false},
-		{"custom", []string{"-timeout", "500ms", address}, 500 * time.Millisecond, false},
-		{"no address", nil, 0, true},
-		{"two addresses", []string{address, address}, 0, true},
-		{"zero", []string{"-timeout", "0s", address}, 0, true},
-		{"negative", []string{"-timeout", "-1s", address}, 0, true},
-		{"no unit", []string{"-timeout", "5", address}, 0, true},
+		{"default", []string{address}, options{address: address, timeout: 2 * time.Second}, false},
+		{"custom", []string{"-timeout", "500ms", address}, options{address: address, timeout: 500 * time.Millisecond}, false},
+		{"policy", []string{"-policy", "rules.csv"}, options{policy: "rules.csv", timeout: 2 * time.Second}, false},
+		{"policy and timeout", []string{"-timeout", "1s", "-policy", "rules.csv"}, options{policy: "rules.csv", timeout: time.Second}, false},
+		{"no address", nil, options{}, true},
+		{"two addresses", []string{address, address}, options{}, true},
+		{"zero", []string{"-timeout", "0s", address}, options{}, true},
+		{"negative", []string{"-timeout", "-1s", address}, options{}, true},
+		{"no unit", []string{"-timeout", "5", address}, options{}, true},
+		{"policy and address", []string{"-policy", "rules.csv", address}, options{}, true},
+		{"empty policy", []string{"-policy", "", address}, options{}, true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			gotAddress, got, err := parseArgs(test.args)
+			got, err := parseArgs(test.args)
 			if test.wantErr {
 				if err == nil {
 					t.Fatalf("parseArgs(%q) gave no error", test.args)
@@ -59,9 +127,26 @@ func TestParseArgs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if gotAddress != address || got != test.want {
-				t.Errorf("parseArgs(%q) = %q, %v; want %q, %v", test.args, gotAddress, got, address, test.want)
+			if got != test.want {
+				t.Errorf("parseArgs(%q) = %+v, want %+v", test.args, got, test.want)
 			}
 		})
+	}
+}
+
+func TestRunSingleAddress(t *testing.T) {
+	open := listen(t).Addr().String()
+	closed := closedAddress(t)
+	tests := []struct{ address, want string }{
+		{open, "open " + open + "\n"},
+		{closed, "closed " + closed + "\n"},
+	}
+	for _, test := range tests {
+		var stdout, stderr strings.Builder
+		code := run([]string{test.address}, &stdout, &stderr)
+		if code != 0 || stdout.String() != test.want || stderr.String() != "" {
+			t.Errorf("run(%q) = %d, stdout %q, stderr %q; want 0, %q and no stderr",
+				test.address, code, stdout.String(), stderr.String(), test.want)
+		}
 	}
 }
