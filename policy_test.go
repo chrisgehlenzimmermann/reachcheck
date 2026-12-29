@@ -90,13 +90,15 @@ func TestRunPolicy(t *testing.T) {
 			"all pass",
 			header + "web," + open + ",open\ndb," + closed + ",closed\n",
 			0,
-			"PASS web: expected open, found open\nPASS db: expected closed, found closed\n",
+			"PASS web: expected open, found open\nPASS db: expected closed, found closed\n" +
+				"2 checked: 2 passed, 0 failed\n",
 		},
 		{
 			"keeps checking after a failure",
 			header + "db," + open + ",closed\nweb," + open + ",open\n",
 			1,
-			"FAIL db: expected closed, found open\nPASS web: expected open, found open\n",
+			"FAIL db: expected closed, found open\nPASS web: expected open, found open\n" +
+				"2 checked: 1 passed, 1 failed\n",
 		},
 		{
 			"bad last row",

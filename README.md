@@ -34,11 +34,12 @@ go build -o reachcheck .
 ./reachcheck -policy policy.csv
 ```
 
-It prints one line for each row. The results depend on what is running on your computer, for example:
+It prints one line for each row and a last line with the totals. The results depend on what is running on your computer, for example:
 
 ```
 PASS local-web: expected open, found open
 FAIL local-db: expected closed, found open
+2 checked: 1 passed, 1 failed
 ```
 
 `closed` means that the connection was refused or timed out. Any other problem, such as an unknown host name, is a FAIL. `-timeout` applies to each row.

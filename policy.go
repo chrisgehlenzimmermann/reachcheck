@@ -97,16 +97,16 @@ func (r rule) validate() error {
 	return nil
 }
 
-// checkPolicy checks every rule, writes one PASS or FAIL line for each, and
-// reports whether all of them passed.
+// checkPolicy checks every rule, writes one PASS or FAIL line for each and a
+// last line with the totals, and reports whether all of them passed.
 func checkPolicy(w io.Writer, rules []rule, timeout time.Duration) bool {
-	allPassed := true
+	failed := 0
 	for _, r := range rules {
 		found, err := probe(r.address, timeout)
 		result := "PASS"
 		if found != r.expected {
 			result = "FAIL"
-			allPassed = false
+			failed++
 		}
 		fmt.Fprintf(w, "%s %s: expected %s, found %s", result, r.name, r.expected, found)
 		if found == stateError {
@@ -114,5 +114,6 @@ func checkPolicy(w io.Writer, rules []rule, timeout time.Duration) bool {
 		}
 		fmt.Fprintln(w)
 	}
-	return allPassed
+	fmt.Fprintf(w, "%d checked: %d passed, %d failed\n", len(rules), len(rules)-failed, failed)
+	return failed == 0
 }
