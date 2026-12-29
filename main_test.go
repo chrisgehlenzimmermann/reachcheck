@@ -114,6 +114,10 @@ func TestParseArgs(t *testing.T) {
 		{"no unit", []string{"-timeout", "5", address}, options{}, true},
 		{"policy and address", []string{"-policy", "rules.csv", address}, options{}, true},
 		{"empty policy", []string{"-policy", "", address}, options{}, true},
+		{"port name", []string{"127.0.0.1:http"}, options{address: "127.0.0.1:http", timeout: 2 * time.Second}, false},
+		{"no host", []string{":80"}, options{address: ":80", timeout: 2 * time.Second}, false},
+		{"no port", []string{"127.0.0.1"}, options{}, true},
+		{"empty port", []string{"127.0.0.1:"}, options{}, true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -148,5 +152,22 @@ func TestRunSingleAddress(t *testing.T) {
 			t.Errorf("run(%q) = %d, stdout %q, stderr %q; want 0, %q and no stderr",
 				test.address, code, stdout.String(), stderr.String(), test.want)
 		}
+	}
+}
+
+// Issue #6: without a port nothing is ever checked, so the answer must be an
+// error and not "closed".
+func TestRunAddressWithoutPort(t *testing.T) {
+	const address = "127.0.0.1"
+	var stdout, stderr strings.Builder
+	code := run([]string{address}, &stdout, &stderr)
+	if code != 2 {
+		t.Errorf("run(%q) = %d, want 2", address, code)
+	}
+	if strings.Contains(stdout.String(), "closed") {
+		t.Errorf("run(%q) printed %q for an address it never checked", address, stdout.String())
+	}
+	if !strings.Contains(stderr.String(), address) {
+		t.Errorf("stderr %q does not mention %q", stderr.String(), address)
 	}
 }
